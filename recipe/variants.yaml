@@ -1,0 +1,8 @@
+c_compiler:
+  - if: not unix and arm64
+    then:
+      - "zig"
+c_compiler_version:
+  - if: not unix and arm64
+    then:
+      - "0.17.1"

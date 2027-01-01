@@ -1,0 +1,245 @@
+Add FRICAS_RUN_LAUNCHER prefix for build-time execution of lisp and images (cross builds)
+
+diff -ruN a/configure b/configure
+--- a/configure
++++ b/configure
+@@ -4666,7 +4666,7 @@
+ { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking Lisp implementation" >&5
+ printf %s "checking Lisp implementation... " >&6; }
+ rm -f config_cl.out
+-echo '(load "'"$fricas_top_srcdir"'/config.lisp")' | $fricas_lisp
++echo '(load "'"$fricas_top_srcdir"'/config.lisp")' | ${FRICAS_RUN_LAUNCHER} $fricas_lisp
+ 
+ if test x$fricas_lisp_flavor = xunknown ; then
+       fricas_lisp_flavor=`sed -n -e 's/fricas_lisp_flavor=//p' config_cl.out`
+@@ -5031,7 +5031,7 @@
+     sbcl)
+        fricas_quiet_flags='--noinform --noprint --no-sysinit --no-userinit'
+        fricas_eval_flags='--eval'
+-       sbcl_memory_size=`echo "(princ (sb-ext:dynamic-space-size))" | $fricas_lisp $fricas_quiet_flags`
++       sbcl_memory_size=`echo "(princ (sb-ext:dynamic-space-size))" | ${FRICAS_RUN_LAUNCHER} $fricas_lisp $fricas_quiet_flags`
+        case $(uname -m) in
+          *64*)
+            test $sbcl_memory_size -gt 4294967296 || fricas_quiet_flags="--dynamic-space-size 4096 $fricas_quiet_flags"
+diff -ruN a/configure.ac b/configure.ac
+--- a/configure.ac
++++ b/configure.ac
+@@ -209,7 +209,7 @@
+ 
+ AC_MSG_CHECKING([Lisp implementation])
+ rm -f config_cl.out
+-echo '(load "'"$fricas_top_srcdir"'/config.lisp")' | $fricas_lisp
++echo '(load "'"$fricas_top_srcdir"'/config.lisp")' | ${FRICAS_RUN_LAUNCHER} $fricas_lisp
+ 
+ if test x$fricas_lisp_flavor = xunknown ; then
+       fricas_lisp_flavor=`sed -n -e 's/fricas_lisp_flavor=//p' config_cl.out`
+@@ -474,7 +474,7 @@
+     sbcl)
+        fricas_quiet_flags='--noinform --noprint --no-sysinit --no-userinit'
+        fricas_eval_flags='--eval'
+-       sbcl_memory_size=`echo "(princ (sb-ext:dynamic-space-size))" | $fricas_lisp $fricas_quiet_flags`
++       sbcl_memory_size=`echo "(princ (sb-ext:dynamic-space-size))" | ${FRICAS_RUN_LAUNCHER} $fricas_lisp $fricas_quiet_flags`
+        case $(uname -m) in
+          *64*)
+            test $sbcl_memory_size -gt 4294967296 || fricas_quiet_flags="--dynamic-space-size 4096 $fricas_quiet_flags"
+diff -ruN a/contrib/emacs/Makefile.in b/contrib/emacs/Makefile.in
+--- a/contrib/emacs/Makefile.in
++++ b/contrib/emacs/Makefile.in
+@@ -7,6 +7,8 @@
+ distclean-local: clean-local
+ 
+ install_emacs_dir = @emacsdatadir@
++fricas_quiet_flags = @fricas_quiet_flags@
++fricas_image_flags = @fricas_image_flags@
+ EMACSCMDS = \
+   (progn \
+     (server-start) \
+@@ -34,9 +36,18 @@
+ 	cp $< $@
+ 
+ fricas-cpl.in: gen-cpl.lisp
+-	echo ')read gen-cpl.lisp' | \
+-            FRICAS=$(fricas_targetdir) DAASE=$(fricas_targetdir) \
+-            FRICAS_INITFILE='' $(fricas_target_bindir)/FRICASsys
++	if [ -n "$${FRICAS_RUN_LAUNCHER}" ] && \
++	   [ -f $(fricas_target_bindir)/FRICASsys.core ]; then \
++	    echo ')read gen-cpl.lisp' | \
++	        FRICAS=$(fricas_targetdir) DAASE=$(fricas_targetdir) \
++	        FRICAS_INITFILE='' $${FRICAS_RUN_LAUNCHER} $(FRICAS_LISP) \
++	        $(fricas_image_flags) $(fricas_target_bindir)/FRICASsys.core \
++	        $(fricas_quiet_flags) ; \
++	else \
++	    echo ')read gen-cpl.lisp' | \
++	        FRICAS=$(fricas_targetdir) DAASE=$(fricas_targetdir) \
++	        FRICAS_INITFILE='' $(fricas_target_bindir)/FRICASsys ; \
++	fi
+ 
+ ###################################################################
+ # We need libfricas.al and the .o (runtime support) files in the lib
+diff -ruN a/src/algebra/Makefile.in b/src/algebra/Makefile.in
+--- a/src/algebra/Makefile.in
++++ b/src/algebra/Makefile.in
+@@ -24,7 +24,7 @@
+ INPUT=../input
+ 
+ 
+-INTERPSYS=FRICAS=${FRICAS} FRICAS_INITFILE='' $(fricas_build_bindir)/interpsys
++INTERPSYS=FRICAS=${FRICAS} FRICAS_INITFILE='' $(FRICAS_RUN_LAUNCHER) $(fricas_build_bindir)/interpsys
+ 
+ 
+ SPAD_SRCS= \
+@@ -452,7 +452,7 @@
+           cp -r ${FRICAS}/share axp ; \
+           ( echo ')read "boo_db.input"' | \
+               FRICAS=./axp DAASE=./r1 FRICAS_INITFILE='' \
+-              $(fricas_build_bindir)/interpsys ) || \
++              $(FRICAS_RUN_LAUNCHER) $(fricas_build_bindir)/interpsys ) || \
+               exit 1 ; \
+           ${MKDIR_P} r7/algebra && \
+           mv category.daase interp.daase \
+diff -ruN a/src/doc/Makefile.in b/src/doc/Makefile.in
+--- a/src/doc/Makefile.in
++++ b/src/doc/Makefile.in
+@@ -130,7 +130,7 @@
+ # A few programs that are needed to generate the pht and ht files and
+ # add them to the ht.db database.
+ # We silently assume 'sed' to be available.
+-INTERPSYS     = FRICAS=${FRICAS} $(fricas_build_bindir)/interpsys
++INTERPSYS     = FRICAS=${FRICAS} $(FRICAS_RUN_LAUNCHER) $(fricas_build_bindir)/interpsys
+ SMAN          = ${fricas_target_bindir}/sman
+ ADD2HTDB      = ${fricas_target_bindir}/htadd
+ HTEX2HT       = ${AWK} -f ${srcdir}/ht.awk
+@@ -485,7 +485,7 @@
+ GEN_FILES_HT = ${patsubst %, %.ht, ${GEN_FILES}}
+ stamp-initial-ht-db: ${GEN_FILES_HT}
+ # The -n flag means "create a fresh ht.db".
+-	${ADD2HTDB} -n ${addprefix ./, $^}
++	$(FRICAS_RUN_LAUNCHER) ${ADD2HTDB} -n ${addprefix ./, $^}
+ 	${STAMP} $@
+ 
+ ###################################################################
+@@ -494,13 +494,13 @@
+ ${GEN_NONVIEWPORTFILES_PHT}: %.pht: %.ht ${INPUT_EXTRA_INPUT} ${SMAN} \
+     $(fricas_target_bindir)/hypertex$(EXEEXT) stamp-initial-ht-db
+ 	echo $<
+-	unset DAASE; HTPATH=. FRICAS_INITFILE='' ${SMAN} -noihere -paste $<
++	unset DAASE; HTPATH=. FRICAS_INITFILE='' $(FRICAS_RUN_LAUNCHER) ${SMAN} -noihere -paste $<
+ 
+ ${GEN_VIEWPORTFILES_PHT}: %.pht: %.ht ${INPUT_EXTRA_INPUT} ${SMAN} \
+     $(fricas_target_bindir)/hypertex$(EXEEXT) stamp-initial-ht-db
+ 	echo $<
+ 	unset DAASE; HTPATH=.; export HTPATH; \
+-	  FRICAS_INITFILE='' ${XVFB} ${SMAN} -noihere -paste $<
++	  FRICAS_INITFILE='' ${XVFB} $(FRICAS_RUN_LAUNCHER) ${SMAN} -noihere -paste $<
+ 
+ mobius.VIEW: ${inputsrcdir}/mobius.input
+ 	(unset DAASE; FRICAS=${FRICAS}; export FRICAS; \
+@@ -521,7 +521,7 @@
+ # Create the final ht.db database.
+ ###################################################################
+ ht.db: ${GEN_NONVIEWPORTFILES_PHT} ${GEN_VIEWPORTFILES_PHT}
+-	${ADD2HTDB} ${addprefix ./, $^}
++	$(FRICAS_RUN_LAUNCHER) ${ADD2HTDB} ${addprefix ./, $^}
+ 
+ ###################################################################
+ # Generate the .help file.
+diff -ruN a/src/etc/Makefile.in b/src/etc/Makefile.in
+--- a/src/etc/Makefile.in
++++ b/src/etc/Makefile.in
+@@ -1,4 +1,4 @@
+-INTERPSYS=$(fricas_build_bindir)/interpsys
++INTERPSYS=$(FRICAS_RUN_LAUNCHER) $(fricas_build_bindir)/interpsys
+ 
+ subdir = src/etc/
+ 
+diff -ruN a/src/interp/Makefile.in b/src/interp/Makefile.in
+--- a/src/interp/Makefile.in
++++ b/src/interp/Makefile.in
+@@ -136,7 +136,7 @@
+              '#+:ecl(FRICAS-LISP::make-program "$@" nil)' \
+              '#+:gcl(progn (setq si::*code-block-reserve* "")(si::gbc t)(setq si::*code-block-reserve* (make-array 10000000 :element-type (quote character) :static t) si::*optimize-maximum-pages* t))' \
+              '#-:ecl(BOOT::spad-save "$@" t t)' | \
+-           DAASE='$(fricas_src_datadir)' ${BOOTSYS}
++           DAASE='$(fricas_src_datadir)' $(FRICAS_RUN_LAUNCHER) ${BOOTSYS}
+ 	ls $@
+ 	@ echo 6 ${SAVESYS} created
+ 
+@@ -157,7 +157,7 @@
+ 	   '#+:cmu (declaim (optimize (ext:inhibit-warnings 3)))' \
+ 	   '#+:ecl(FRICAS-LISP::make-program "$@" nil)' \
+ 	   '#-:ecl(BOOT::spad-save "$@" t $(FRICAS_SAVE_EXEC))' \
+-             | DAASE="$(fricas_targetdir)" ${BOOTSYS}
++             | DAASE="$(fricas_targetdir)" $(FRICAS_RUN_LAUNCHER) ${BOOTSYS}
+ 	if test x"$(FRICAS_SAVE_EXEC)" = xnil ; then \
+ 	    echo '#! /bin/sh' > $@ ; \
+ 	    echo '$(FRICAS_LISP) $(fricas_image_flags) $${FRICAS}/bin/FRICASsys.core $(fricas_quiet_flags) "$$@"' >> $@ ; \
+@@ -173,7 +173,7 @@
+ 	@ echo 616 making $@ from exposed.lsp
+ 	echo '(progn  (compile-file "exposed.lsp" :output-file' \
+ 	      ' "$(fricas_targetdir)/algebra/exposed.$(FASLEXT)") (${BYE}))' \
+-		| ${LOADSYS}
++		| $(FRICAS_RUN_LAUNCHER) ${LOADSYS}
+ 
+ clammed.clisp: $(srcdir)/clammed.boot
+-	echo '(progn (boottran::bootclam "$<" "$@") (${BYE}))' | ${BOOTSYS}
++	echo '(progn (boottran::bootclam "$<" "$@") (${BYE}))' | $(FRICAS_RUN_LAUNCHER) ${BOOTSYS}
+diff -ruN a/src/lisp/Makefile.in b/src/lisp/Makefile.in
+--- a/src/lisp/Makefile.in
++++ b/src/lisp/Makefile.in
+@@ -11,7 +11,7 @@
+ GMP_WRAP_SO_TARGET = @GMP_WRAP_SO_TARGET@
+ GMP_LIBDIR = @GMP_LIBDIR@
+ GMP_EXT = @GMP_EXT@
+-LISP_CMD = $(FRICAS_LISP) $(fricas_quiet_flags)
++LISP_CMD = $(FRICAS_RUN_LAUNCHER) $(FRICAS_LISP) $(fricas_quiet_flags)
+ 
+ ## Create a fresh image for building interpsys and FRICASsys
+ OUT = $(fricas_build_bindir)
+@@ -71,7 +71,7 @@
+ 	                     ':static t) ' \
+ 	                'si::*optimize-maximum-pages* t))' \
+ 	     '(in-package "FRICAS-LISP") ' \
+-	     '(save-core "$(OUT)/lisp$(EXEEXT)")' | GCL_ANSI=t $(FRICAS_LISP)
++	     '(save-core "$(OUT)/lisp$(EXEEXT)")' | GCL_ANSI=t $(FRICAS_RUN_LAUNCHER) $(FRICAS_LISP)
+ 	$(STAMP) $@
+ 
+ fricas-lisp.lisp: $(srcdir)/fricas-lisp.lisp
+@@ -124,7 +124,7 @@
+                               ' "fricas-lisp.$(LISPOBJEXT)")' \
+ 	     '(|fricas_compile_file| "primitives.lisp"' \
+                               ' "primitives.$(LISPOBJEXT)")' \
+-	     '(make-program "${OUT}/lisp$(EXEEXT)" nil)' | $(FRICAS_LISP)
++	     '(make-program "${OUT}/lisp$(EXEEXT)" nil)' | $(FRICAS_RUN_LAUNCHER) $(FRICAS_LISP)
+ 	$(STAMP) $@
+ 
+ do_it.sbcl do_it.clisp do_it.openmcl do_it.lispworks do_it.cmucl: \
+diff -ruN a/src/scripts/build_helper b/src/scripts/build_helper
+--- a/src/scripts/build_helper
++++ b/src/scripts/build_helper
+@@ -1,7 +1,7 @@
+ #!/bin/sh
+ 
+ translate_boot() {
+-  "$image" <<EOF
++  ${FRICAS_RUN_LAUNCHER} "$image" <<EOF
+ $optimizations
+ (in-package "BOOTTRAN")
+ (boottoclc "$1" "$output")
+@@ -10,7 +10,7 @@
+ }
+ 
+ compile_lisp() {
+-  "$image" <<EOF
++  ${FRICAS_RUN_LAUNCHER} "$image" <<EOF
+ $optimizations
+ (in-package "FRICAS-LISP")
+ (unless (|fricas_compile_file| "$1" "$output")
+@@ -20,7 +20,7 @@
+ }
+ 
+ make_program () {
+-  "$image" <<EOF
++  ${FRICAS_RUN_LAUNCHER} "$image" <<EOF
+ $optimizations
+ (in-package "FRICAS-LISP")
+ (unless (make-program "$output" (quote ($*)))

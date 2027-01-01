@@ -11,35 +11,90 @@ package:
 source:
   url: https://github.com/fricas/fricas/releases/download/${{ version }}/fricas-${{ version }}-full.tar.bz2
   sha256: e113c721aaba673226d0806076a12ec82c07562c2954479443047d4264172514
+  patches:
+    - patches/0001-build-time-run-launcher.patch
 
 build:
-  number: 1
+  number: 2
+  script: build.sh
 
 requirements:
   build:
-    - if: unix
+    - if: unix or arm64
       then:
         - ${{ compiler('c') }}
         - ${{ stdlib('c') }}
-        - make
-    - if: win
-      then:
+      else:
         - ${{ compiler('m2w64_c') }}
         - ${{ stdlib('m2w64_c') }}
+    - if: unix
+      then:
+        - make
+    - if: not unix and arm64
+      then:
+        - zig_impl_win-arm64 0.17.1.* *_4
+    - if: riscv64 or ppc64le
+      then:
+        - qemu-execve-${{ target_platform | replace("linux-", "") }}
+    - if: not unix
+      then:
         - m2-base
+        - m2-bash
         - m2-diffutils
         - m2-make
+        - m2-sed
   host:
     - sbcl
     - zstd
   run:
     - if: unix
       then:
-        - sbcl
+        # a saved core only loads with the exact runtime that wrote it
+        - ${{ pin_compatible('sbcl', exact=True) }}
+  ignore_run_exports:
+    from_package:
+      - if: not unix
+        then:
+          - sbcl
 
 tests:
-  - script:
-      - fricas -nox -eval ")qu"
+  - requirements:
+      build:
+        - if: ppc64le or riscv64
+          then:
+            - qemu-execve-${{ target_platform | replace("linux-", "") }}
+            - sysroot_${{ target_platform }}
+      run:
+        - if: ppc64le or riscv64
+          then:
+            - bash
+    script:
+      - if: not unix
+        then:
+          - fricas -nox -eval "factor(x^2-1)" -eval ")qu" | findstr /R /C:"x *+ *1"
+        else:
+          - if: ppc64le or riscv64
+            then: |
+              set -euo pipefail
+              libs=("$PREFIX"/lib/fricas/target/*/lib/libspad.so)
+              test -f "${libs[0]}"
+              machine=$(od -An -tu2 -j18 -N2 "${libs[0]}" | tr -d ' ')
+              expected=${{ "21" if target_platform == "linux-ppc64le" else "243" }}
+              test "$machine" = "$expected"
+              tmo=""
+              if command -v timeout >/dev/null 2>&1; then tmo="timeout 600"; fi
+              out=$($tmo qemu-execve-run-${{ target_platform | replace("linux-", "") }} --shell "$PREFIX/bin/fricas" -nox -eval 'factor(x^2-1)' -eval ')qu' </dev/null)
+              echo "$out"
+              echo "$out" | grep -E 'x *\+ *1'
+              echo "$out" | grep -E 'x *- *1'
+            else: |
+              set -euo pipefail
+              tmo=""
+              if command -v timeout >/dev/null 2>&1; then tmo="timeout 600"; fi
+              out=$($tmo fricas -nox -eval 'factor(x^2-1)' -eval ')qu' </dev/null)
+              echo "$out"
+              echo "$out" | grep -E 'x *\+ *1'
+              echo "$out" | grep -E 'x *- *1'
 
 about:
   summary: an advanced computer algebra system
@@ -47,8 +102,10 @@ about:
     FriCAS is an advanced computer algebra system. Its capabilities range from
     calculus (integration and differentiation) to abstract algebra. It can plot
     functions and has integrated help system.
-  license: BSD-3-Clause
-  license_file: LICENSE.txt
+  license: BSD-3-Clause AND BSD-2-Clause AND MIT
+  license_file:
+    - LICENSE.txt
+    - SBCL-COPYING
   homepage: https://fricas.org
   repository: https://groups.google.com/g/fricas-devel
   documentation: https://fricas.org/index0.html
@@ -57,3 +114,4 @@ extra:
   recipe-maintainers:
     - mantepse
     - saraedum
+    - MementoRC
